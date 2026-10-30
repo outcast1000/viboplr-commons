@@ -1,7 +1,7 @@
 {
   "id": "commons",
   "name": "Wikimedia Commons",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "author": "Viboplr",
   "description": "Freely licensed photos of your artists from Wikimedia Commons: a Photos gallery on artist pages, each picture credited to its photographer with its licence. AI assistants can search Commons too, so Now Playing cue sheets use real photos.",
   "minAppVersion": "1.0.85",
@@ -35,6 +35,7 @@
         {
           "name": "search_images",
           "description": "Find freely licensed images on Wikimedia Commons. Give exactly one of: artist (that artist's Commons category via Wikidata — best), category (a Commons category name), or query (free-text search of file titles and descriptions — noisy). Returns images with url (display size, ≤1280px wide), optional thumbUrl, original width/height, description, date, author, license, licenseUrl, credit (a ready-made attribution line) and pageUrl, plus the category's subcategories when listing one. Read-only.",
+          "categories": ["info"],
           "readOnly": true,
           "inputSchema": {
             "type": "object",
