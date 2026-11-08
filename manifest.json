@@ -1,7 +1,7 @@
 {
   "id": "commons",
   "name": "Wikimedia Commons",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "author": "Viboplr",
   "description": "Freely licensed photos of your artists from Wikimedia Commons: a Photos gallery on artist pages, each picture credited to its photographer with its licence. AI assistants can search Commons too, so Now Playing cue sheets use real photos.",
   "minAppVersion": "1.0.85",
@@ -29,13 +29,21 @@
         "ttl": 2592000
       }
     ],
+    "contextImageProviders": [
+      {
+        "id": "artist-era",
+        "name": "Wikimedia Commons"
+      }
+    ],
     "assistant": {
-      "instructions": "Freely licensed images from Wikimedia Commons, every one with its author, licence and file page. search_images is read-only. Prefer `artist` (the artist's own Commons category, found through Wikidata — exact name match, so it does not return a different artist) over free-text `query`, which matches anything with the words in its title (a band named after a town returns the town). Use `category` to drill into a subcategory listed in an earlier answer. Captions come from uploaders and can be wrong or in another language — check them against what you know before repeating them, and set thumbnails=true to get small previews when you need to look. For a cue sheet, get_cue_context already includes this plugin's artist gallery in `images`; search only when you need more. Credit the author when you use an image.",
+      "instructions": "Freely licensed images from Wikimedia Commons, every one with its author, licence and file page. search_images is read-only. Prefer `artist` (the artist's own Commons category, found through Wikidata — exact name match, so it does not return a different artist) over free-text `query`, which matches anything with the words in its title (a band named after a town returns the town). Use `category` to drill into a subcategory listed in an earlier answer. Captions come from uploaders and can be wrong or in another language — check them against what you know before repeating them, and set thumbnails=true to get small previews when you need to look. For a cue sheet, get_cue_context already includes this plugin's artist photos in `images`, ranked by how close each was taken to the song's year; search only when you need more. Credit the author when you use an image.",
       "tools": [
         {
           "name": "search_images",
           "description": "Find freely licensed images on Wikimedia Commons. Give exactly one of: artist (that artist's Commons category via Wikidata — best), category (a Commons category name), or query (free-text search of file titles and descriptions — noisy). Returns images with url (display size, ≤1280px wide), optional thumbUrl, original width/height, description, date, author, license, licenseUrl, credit (a ready-made attribution line) and pageUrl, plus the category's subcategories when listing one. Read-only.",
-          "categories": ["info"],
+          "categories": [
+            "info"
+          ],
           "readOnly": true,
           "inputSchema": {
             "type": "object",

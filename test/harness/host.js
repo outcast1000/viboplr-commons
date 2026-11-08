@@ -17,6 +17,7 @@ function makeHost(opts = {}) {
   const logs = [];
   const infoHandlers = {};
   const tools = {};
+  const contextHandlers = {};
 
   const api = {
     appVersion: "1.0.89",
@@ -37,9 +38,12 @@ function makeHost(opts = {}) {
     assistant: {
       onTool(name, handler) { tools[name] = handler; },
     },
+    contextImages: opts.noContextImages ? undefined : {
+      onRequest(id, handler) { contextHandlers[id] = handler; },
+    },
   };
 
-  return { api, requests, logs, infoHandlers, tools };
+  return { api, requests, logs, infoHandlers, tools, contextHandlers };
 }
 
 module.exports = { makeHost, response };

@@ -22,6 +22,12 @@ the hosts in `permissions`.
 - `search_images` must stay `readOnly: true` in the manifest.
 - The gallery feeds the app's `get_cue_context` (`images`), which keeps https URLs
   only — keep `url` https.
+- **Context images** (`api.contextImages`, provider `artist-era`): the same artist
+  photos, ranked by how close each was taken to the track's year (`eraFit`), each
+  with its `year` and a `reason`. Feature-detected; older hosts keep reading the
+  gallery. On a host that has it, the app leaves the gallery out of Now Playing
+  Photos / cue sheets (this provider speaks for the plugin). One Wikimedia lookup
+  per artist per hour (`cachedArtistImages`).
 
 ## Commands
 

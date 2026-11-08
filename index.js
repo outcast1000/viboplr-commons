@@ -440,6 +440,83 @@ async function fetchArtistPhotos(entity) {
 }
 
 // ---------------------------------------------------------------------------
+// Context images: the artist's photos, best fit to the track's year first
+// ---------------------------------------------------------------------------
+// The host asks for pictures for what is playing (api.contextImages). A photo
+// from the record's own era fits best; the further its year from the track's,
+// the lower its relevance. Without a year to compare, Commons' own order
+// stands (lead image, then pictures that name the artist).
+var CONTEXT_FETCH_LIMIT = MAX_LIMIT;
+var ARTIST_CACHE_MS = 60 * 60 * 1000;
+var artistCache = {};
+
+// One lookup per artist per hour, shared by every request about them: a
+// track change within the same artist asks Wikimedia nothing.
+function cachedArtistImages(name) {
+  var key = normName(name);
+  var hit = artistCache[key];
+  if (hit && Date.now() - hit.at < ARTIST_CACHE_MS) return hit.promise;
+  var promise = artistImages(name, { minWidth: GALLERY_MIN_WIDTH, limit: CONTEXT_FETCH_LIMIT });
+  artistCache[key] = { at: Date.now(), promise: promise };
+  // A failed lookup isn't kept: the next request asks again.
+  promise.catch(function () { if (artistCache[key] && artistCache[key].promise === promise) delete artistCache[key]; });
+  return promise;
+}
+
+function photoYear(date) {
+  var m = /^(\d{4})/.exec(date || "");
+  return m ? Number(m[1]) : null;
+}
+
+// How well a photo taken in `year` fits a record from `target`.
+function eraFit(year, target) {
+  if (!target) return { relevance: 0.5 };
+  if (!year) return { relevance: 0.35 };
+  var d = Math.abs(year - target);
+  var reason = d === 0 ? "Taken in " + year + ", the year of this record"
+    : "Taken in " + year + ", " + d + (d === 1 ? " year " : " years ") + (year < target ? "before" : "after") + " this record";
+  var relevance = d === 0 ? 1 : d === 1 ? 0.9 : d <= 3 ? 0.8 : d <= 6 ? 0.6 : d <= 10 ? 0.45 : 0.3;
+  return { relevance: relevance, reason: reason };
+}
+
+function contextImage(img, target) {
+  var year = photoYear(img.date);
+  var fit = eraFit(year, target);
+  var out = {
+    url: img.url,
+    caption: img.description,
+    author: img.author || undefined,
+    license: img.license || undefined,
+    source: [img.license, "Wikimedia Commons"].filter(Boolean).join(" · "),
+    pageUrl: img.pageUrl,
+    width: img.width || undefined,
+    height: img.height || undefined,
+    about: "artist",
+    relevance: fit.relevance,
+  };
+  if (year) out.year = year;
+  if (fit.reason) out.reason = fit.reason;
+  return out;
+}
+
+async function contextImages(request) {
+  var name = request && ((request.artist && request.artist.name) || (request.track && request.track.artistName));
+  if (!name) return { status: "not_found" };
+  var target = (request.track && request.track.year) || (request.album && request.album.year) || null;
+  var limit = Math.max(1, Math.min(MAX_LIMIT, (request && request.limit) || GALLERY_LIMIT));
+  try {
+    var result = await cachedArtistImages(name);
+    if (!result || result.images.length === 0) return { status: "not_found" };
+    var ranked = result.images.map(function (img, i) { return { img: contextImage(img, target), i: i }; });
+    ranked.sort(function (a, b) { return b.img.relevance - a.img.relevance || a.i - b.i; });
+    return { status: "ok", images: ranked.slice(0, limit).map(function (r) { return r.img; }) };
+  } catch (e) {
+    api.log("error", "Context photos for " + name + " failed: " + (e && e.message ? e.message : e));
+    return { status: "error", message: e && e.message ? e.message : String(e) };
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Assistant tool: search_images
 // ---------------------------------------------------------------------------
 function intArg(v, def, min, max) {
@@ -514,11 +591,16 @@ async function searchImages(args) {
 function activate(pluginApi) {
   api = pluginApi;
   api.informationTypes.onFetch("artist_photos", fetchArtistPhotos);
+  // Older hosts have no context images; they keep reading the gallery above.
+  if (api.contextImages && typeof api.contextImages.onRequest === "function") {
+    api.contextImages.onRequest("artist-era", contextImages);
+  }
   if (api.assistant) api.assistant.onTool("search_images", searchImages);
 }
 
 function deactivate() {
   api = null;
+  artistCache = {};
 }
 
 return {
@@ -537,4 +619,6 @@ return {
   _findArtist: findArtist,
   _searchImages: searchImages,
   _fetchArtistPhotos: fetchArtistPhotos,
+  _contextImages: contextImages,
+  _eraFit: eraFit,
 };

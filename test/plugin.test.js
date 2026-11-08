@@ -225,3 +225,94 @@ test("helpers", () => {
   assert.equal(plugin._withYear("Live in Urbino", null), "Live in Urbino");
   assert.equal(plugin._withYear("Live", "circa"), "Live");
 });
+
+// ---------------------------------------------------------------------------
+// Context images (api.contextImages)
+// ---------------------------------------------------------------------------
+
+// The Portishead fixtures, with the category's photos taken across the years.
+function eraRoute(u) {
+  const p = Object.fromEntries(u.searchParams);
+  if (u.hostname === "commons.wikimedia.org" && p.gcmtitle === "Category:Portishead (band)") {
+    return {
+      query: {
+        pages: [
+          filePage("File:Portishead 2014.jpg", { date: "2014-06-01", description: "Portishead live" }),
+          filePage("File:Portishead 1995.jpg", { date: "1995-03-02", description: "Portishead live" }),
+          filePage("File:Portishead 1998.jpg", { date: "1998-11-20", description: "Portishead live" }),
+          filePage("File:Portishead undated.jpg", { date: "", description: "Portishead live" }),
+        ],
+      },
+    };
+  }
+  if (u.hostname === "commons.wikimedia.org" && p.gcmtitle) return { query: { pages: [] } };
+  return portisheadRoute(u);
+}
+
+const request = (year, limit = 20) => ({
+  subject: "track",
+  track: { title: "Glory Box", artistName: "Portishead", albumTitle: "Dummy", albumArtistName: "Portishead", year, durationSecs: 301 },
+  artist: { name: "Portishead" },
+  album: { title: "Dummy", artistName: "Portishead", year },
+  purpose: "nowplaying",
+  limit,
+});
+
+test("context images: registers its provider, and stays on the gallery for older hosts", () => {
+  assert.equal(typeof setup().host.contextHandlers["artist-era"], "function");
+  const plugin = loadPlugin();
+  const old = makeHost({ route: portisheadRoute, noContextImages: true });
+  assert.doesNotThrow(() => plugin.activate(old.api));
+  assert.equal(typeof old.infoHandlers.artist_photos, "function");
+});
+
+test("context images: photos from the record's era come first, each saying why", async () => {
+  const { host } = setup(eraRoute);
+  const out = await host.contextHandlers["artist-era"](request(1994));
+  assert.equal(out.status, "ok");
+  const years = out.images.map((i) => i.year ?? null);
+  // 1995 (±1) → 1998 (±4) → undated → the 2008 lead (±14): a photo that
+  // can't be placed in time still beats one plainly from another era.
+  assert.deepEqual(years, [1995, 1998, null, 2008, 2014]);
+  const first = out.images[0];
+  assert.equal(first.relevance, 0.9);
+  assert.equal(first.reason, "Taken in 1995, 1 year after this record");
+  assert.equal(first.about, "artist");
+  assert.match(first.url, /^https:\/\//);
+  assert.match(first.pageUrl, /^https:\/\/commons\.wikimedia\.org\/wiki\//);
+  assert.equal(first.source, "CC BY-SA 2.0 · Wikimedia Commons");
+  // An undated photo can't be placed in time, so it ranks below every dated one near the year.
+  const undated = out.images.find((i) => i.year === undefined);
+  assert.ok(undated.relevance < first.relevance);
+});
+
+test("context images: without a year Commons' own order stands", async () => {
+  const { host } = setup(eraRoute);
+  const out = await host.contextHandlers["artist-era"](request(null));
+  assert.ok(out.images.every((i) => i.relevance === 0.5 && i.reason === undefined));
+});
+
+test("context images: one Wikimedia lookup per artist, whatever the year asked", async () => {
+  const { host } = setup(eraRoute);
+  await host.contextHandlers["artist-era"](request(1994));
+  const asked = host.requests.length;
+  await host.contextHandlers["artist-era"](request(2008, 5));
+  assert.equal(host.requests.length, asked);
+});
+
+test("context images: no artist is not_found, a failure is an error status", async () => {
+  const { host } = setup(eraRoute);
+  assert.deepEqual(await host.contextHandlers["artist-era"]({ subject: "track", purpose: "cue", limit: 5 }), { status: "not_found" });
+  const failing = setup(() => ({ status: 503, body: { error: { info: "down" } } }));
+  const out = await failing.host.contextHandlers["artist-era"](request(1994));
+  assert.equal(out.status, "error");
+});
+
+test("eraFit", () => {
+  const plugin = loadPlugin();
+  assert.deepEqual(plugin._eraFit(1994, 1994), { relevance: 1, reason: "Taken in 1994, the year of this record" });
+  assert.equal(plugin._eraFit(1990, 1994).reason, "Taken in 1990, 4 years before this record");
+  assert.equal(plugin._eraFit(2020, 1994).relevance, 0.3);
+  assert.deepEqual(plugin._eraFit(null, 1994), { relevance: 0.35 });
+  assert.deepEqual(plugin._eraFit(2000, null), { relevance: 0.5 });
+});

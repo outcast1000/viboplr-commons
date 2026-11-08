@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.3.0
+- Picks photos for what is playing: offers context images (Viboplr's Now Playing Photos and cue sheets), the artist's Commons photos ranked by how close each was taken to the song's year, each saying why ("Taken in 1995, 1 year after this record"). One Wikimedia lookup per artist per hour. Viboplr versions without context images keep using the Photos gallery.
+
 ## v0.2.3
 - Each AI tool now says what it is about (its category), so Viboplr's in-app assistant can offer it alongside the app's own tools of the same kind instead of sending every tool at once. Viboplr versions that don't know the field ignore it.
 
