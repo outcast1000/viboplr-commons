@@ -1,9 +1,9 @@
 {
   "id": "commons",
   "name": "Wikimedia Commons",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": "Viboplr",
-  "description": "Freely licensed photos of your artists from Wikimedia Commons: a Photos gallery on artist pages, each picture credited to its photographer with its licence. AI assistants can search Commons too, so Now Playing cue sheets use real photos.",
+  "description": "Freely licensed photos of your artists from Wikimedia Commons: a Photos gallery on artist pages, each picture credited to its photographer with its licence. Album pages get an About section from the album's English Wikipedia article. AI assistants can search Commons too, so Now Playing cue sheets use real photos.",
   "minAppVersion": "1.0.85",
   "stability": "experimental",
   "homepage": "https://github.com/outcast1000/viboplr-commons",
@@ -12,11 +12,13 @@
   "runtime": "worker",
   "permissions": [
     "network:commons.wikimedia.org",
-    "network:www.wikidata.org"
+    "network:www.wikidata.org",
+    "network:en.wikipedia.org"
   ],
   "permissionReasons": {
     "network:commons.wikimedia.org": "List an artist's freely licensed photos on Wikimedia Commons, with photographer and licence",
-    "network:www.wikidata.org": "Look up the artist on Wikidata to find their own Commons category, so photos match the right artist"
+    "network:www.wikidata.org": "Look up the artist on Wikidata to find their own Commons category and their albums, so photos and articles match the right artist",
+    "network:en.wikipedia.org": "Read the lead of an album's English Wikipedia article for the album page's About section"
   },
   "contributes": {
     "informationTypes": [
@@ -27,6 +29,14 @@
         "entity": "artist",
         "displayKind": "image_gallery",
         "ttl": 2592000
+      },
+      {
+        "id": "album_wiki",
+        "name": "About",
+        "description": "The album's English Wikipedia article: what the record is and how it was made and received (text CC BY-SA, linked to the article)",
+        "entity": "album",
+        "displayKind": "rich_text",
+        "ttl": 7776000
       }
     ],
     "contextImageProviders": [
@@ -36,7 +46,7 @@
       }
     ],
     "assistant": {
-      "instructions": "Freely licensed images from Wikimedia Commons, every one with its author, licence and file page. search_images is read-only. Prefer `artist` (the artist's own Commons category, found through Wikidata — exact name match, so it does not return a different artist) over free-text `query`, which matches anything with the words in its title (a band named after a town returns the town). Use `category` to drill into a subcategory listed in an earlier answer. Captions come from uploaders and can be wrong or in another language — check them against what you know before repeating them, and set thumbnails=true to get small previews when you need to look. For a cue sheet, get_cue_context already includes this plugin's artist photos in `images`, ranked by how close each was taken to the song's year; search only when you need more. Credit the author when you use an image.",
+      "instructions": "Freely licensed images from Wikimedia Commons, every one with its author, licence and file page. search_images is read-only. Prefer `artist` (the artist's own Commons category, found through Wikidata — exact name match, so it does not return a different artist) over free-text `query`, which matches anything with the words in its title (a band named after a town returns the town). Use `category` to drill into a subcategory listed in an earlier answer. Captions come from uploaders and can be wrong or in another language — check them against what you know before repeating them, and set thumbnails=true to get small previews when you need to look. For a cue sheet, get_cue_context already includes this plugin's artist photos in `images`, ranked by how close each was taken to the song's year; search only when you need more. Credit the author when you use an image. Album descriptions from English Wikipedia come through the info type album_wiki (get_entity_info, pluginId=commons): an encyclopedia lead, not a critic's review — say it comes from Wikipedia when you quote it.",
       "tools": [
         {
           "name": "search_images",

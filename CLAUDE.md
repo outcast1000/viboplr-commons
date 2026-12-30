@@ -29,12 +29,25 @@ the hosts in `permissions`.
   Photos / cue sheets (this provider speaks for the plugin). One Wikimedia lookup
   per artist per hour (`cachedArtistImages`).
 
+- **Album text (`album_wiki`) by artist, never by title alone.** Artist item on
+  Wikidata (`findArtistItem`, same exact match as the gallery) → album item with
+  `haswbstatement:P175=<artist>`, exact name, P31/P7937 in `ALBUM_CLASSES` (songs
+  share album names), `enwiki` sitelink → TextExtracts lead (`exintro`). The
+  Wikipedia-search fallback accepts only a title matching the album whose short
+  description matches `ALBUM_DESCRIPTION` **and** names the artist. Edition
+  suffixes are stripped by `stripEdition` only when every word is an edition word.
+- **Wikipedia text is CC BY-SA.** Keep `WIKIPEDIA_CREDIT` in the summary and
+  `_meta.url` pointing at the article (the app's "View on Wikipedia" link).
+  `cleanLeadHtml` keeps only `p b i em strong br ul ol li`, no attributes — the
+  app's sanitizer passes attributes through.
+
 ## Commands
 
 ```
 npm test        # node --test (test/*.test.js), no dependencies
 npm run check   # node --check index.js
 node scripts/live.cjs gallery "<artist>"     # against the real APIs
+node scripts/live.cjs album "<album>" "<artist>"
 node scripts/live.cjs search '<json args>'
 ```
 

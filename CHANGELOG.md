@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.4.0
+- Album pages get an **About** section: the lead of the album's English Wikipedia article, credited to Wikipedia (CC BY-SA) with a link to the article. A second, free source for album pages (in Viboplr it joins the album's Review tab as another provider, after Genius). The album is found through its artist on Wikidata, so a shared title like "Greatest Hits" gets the right one; edition suffixes such as "(Remastered 2009)" or "[Super Deluxe]" are ignored. New permission: `network:en.wikipedia.org`.
+
 ## v0.3.0
 - Picks photos for what is playing: offers context images (Viboplr's Now Playing Photos and cue sheets), the artist's Commons photos ranked by how close each was taken to the song's year, each saying why ("Taken in 1995, 1 year after this record"). One Wikimedia lookup per artist per hour. Viboplr versions without context images keep using the Photos gallery.
 

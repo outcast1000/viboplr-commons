@@ -12,8 +12,11 @@
 //  - THE GALLERY IS ALSO CUE MATERIAL. The host's get_cue_context reads every
 //    image_gallery info value, so the artist gallery here is what an assistant
 //    writing a Now Playing cue sheet picks pictures from.
-//  - WORKER RUNTIME. No fetch, only api.network.fetch, scoped to the two hosts
-//    in the manifest. Image URLs we return are loaded by the app's webview.
+//  - ALBUM PAGES GET WIKIPEDIA. album_wiki is the lead of the album's English
+//    Wikipedia article, found through the artist's Wikidata item, credited as
+//    CC BY-SA with a link back.
+//  - WORKER RUNTIME. No fetch, only api.network.fetch, scoped to the three
+//    hosts in the manifest. Image URLs we return are loaded by the app's webview.
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -21,7 +24,7 @@
 var COMMONS_API = "https://commons.wikimedia.org/w/api.php";
 var WIKIDATA_API = "https://www.wikidata.org/w/api.php";
 // Wikimedia's API policy asks for an identifying User-Agent with a contact.
-var USER_AGENT = "Viboplr-Commons/0.1 (https://github.com/outcast1000/viboplr-commons)";
+var USER_AGENT = "Viboplr-Commons/0.4 (https://github.com/outcast1000/viboplr-commons)";
 var TIMEOUT_MS = 15000;
 var DISPLAY_WIDTH = 1280; // a standard Commons thumbnail step
 var THUMB_WIDTH = 330; // likewise — other widths get snapped to a step anyway
@@ -176,9 +179,9 @@ function claimString(claims, prop) {
   return null;
 }
 
-// Returns { qid, label, category, image } or null when no music artist on
-// Wikidata carries exactly this name.
-async function findArtist(name) {
+// Returns { qid, label } or null when no music artist on Wikidata carries
+// exactly this name.
+async function findArtistItem(name) {
   var wanted = normName(name);
   if (!wanted) return null;
   var search = await getJson(WIKIDATA_API, {
@@ -206,14 +209,21 @@ async function findArtist(name) {
       if (matches(entityNames(entities[ids[i]], which), wanted)) qid = ids[i];
     }
   });
-  var label = qid ? (entityNames(entities[qid], "labels")[0] || name) : null;
   if (!qid) return null;
+  return { qid: qid, label: entityNames(entities[qid], "labels")[0] || name };
+}
 
+// Returns { qid, label, category, image } or null when no music artist on
+// Wikidata carries exactly this name.
+async function findArtist(name) {
+  var item = await findArtistItem(name);
+  if (!item) return null;
+  var qid = item.qid;
   var claims = await getJson(WIKIDATA_API, { action: "wbgetentities", ids: qid, props: "claims" });
   var c = claims && claims.entities && claims.entities[qid] && claims.entities[qid].claims;
   return {
     qid: qid,
-    label: label,
+    label: item.label,
     category: claimString(c, "P373"),
     image: claimString(c, "P18"),
   };
@@ -517,6 +527,228 @@ async function contextImages(request) {
 }
 
 // ---------------------------------------------------------------------------
+// Information type: album_wiki — the lead of the album's English Wikipedia
+// article
+// ---------------------------------------------------------------------------
+// Album titles are shared ("Greatest Hits" names hundreds of albums), so the
+// album is found through its artist: the artist's Wikidata item (the same
+// exact-name lookup the gallery uses), then an album item whose performer
+// (P175) is that artist, then its English Wikipedia article. When Wikidata
+// has no such item, a Wikipedia search is accepted only for an article whose
+// title is the album's and whose short description calls it an album by the
+// artist ("1997 studio album by Radiohead").
+var WIKIPEDIA_API = "https://en.wikipedia.org/w/api.php";
+var WIKIPEDIA_PAGE = "https://en.wikipedia.org/wiki/";
+// Wikipedia text is CC BY-SA: credit it and link back (the link is the
+// section's "View on Wikipedia", from _meta.url).
+var WIKIPEDIA_CREDIT = "<p><i>Text from Wikipedia, available under CC BY-SA 4.0.</i></p>";
+// P31 (instance of) / P7937 (form of creative work) values that make an item
+// an album: album, studio, live, compilation, EP, soundtrack, remix, mixtape.
+var ALBUM_CLASSES = ["Q482994", "Q208569", "Q209939", "Q222910", "Q169930", "Q4176708", "Q1242743", "Q217199"];
+var ALBUM_DESCRIPTION = /\b(album|EP|extended play|mixtape|soundtrack)\b/i;
+var ALBUM_SEARCH_LIMIT = 10;
+// "(Remastered 2009)", "[Super Deluxe Edition]", " - 40th Anniversary": the
+// same album, the same article. Anything with another word ("Taylor's
+// Version", "Live", "OKNOTOK") is a different record and stays.
+var EDITION_WORDS = [
+  "remaster", "remastered", "remasters", "remastering", "re", "mastered", "deluxe", "expanded",
+  "edition", "ed", "anniversary", "special", "collector", "collectors", "bonus", "track", "tracks",
+  "version", "ver", "reissue", "reissued", "explicit", "clean", "super", "legacy", "definitive",
+  "digital", "mono", "stereo", "limited", "complete", "original", "hd",
+];
+var EDITION_FILLER = ["the", "a", "an", "of", "and", "year", "years"];
+
+function isEditionTag(text) {
+  var words = String(text || "").toLowerCase().replace(/[’']s?\b/g, "s").replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
+  var keyword = false;
+  for (var i = 0; i < words.length; i++) {
+    var w = words[i];
+    if (!w || /^\d+(st|nd|rd|th)?$/.test(w) || EDITION_FILLER.indexOf(w) !== -1) continue;
+    if (EDITION_WORDS.indexOf(w) === -1) return false;
+    keyword = true;
+  }
+  return keyword;
+}
+
+function stripEdition(name) {
+  var out = String(name || "").trim();
+  for (;;) {
+    var m = /^(.*?\S)\s*[([]([^()[\]]*)[)\]]$/.exec(out) || /^(.*?\S)\s+[-–—]\s+([^-–—]+)$/.exec(out);
+    if (!m || !isEditionTag(m[2])) return out;
+    out = m[1];
+  }
+}
+
+function albumKeys(name) {
+  var keys = [normName(name)];
+  var plain = normName(stripEdition(name));
+  if (plain && keys.indexOf(plain) === -1) keys.push(plain);
+  return keys.filter(Boolean);
+}
+
+// "Jay-Z & Kanye West" → "Jay-Z": the first credited artist, for when the
+// whole credit names no single artist.
+function leadArtist(name) {
+  return String(name || "").split(/\s*(?:,|;|\/|&|\+|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\band\b|\bvs\.?|\bx\b)\s*/i)[0].trim();
+}
+
+function searchText(s) {
+  return String(s || "").replace(/["\\]/g, " ").trim();
+}
+
+function claimIds(claims, prop) {
+  var list = (claims && claims[prop]) || [];
+  var ids = [];
+  for (var i = 0; i < list.length; i++) {
+    var c = list[i];
+    if (!c || c.rank === "deprecated") continue;
+    var v = c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value;
+    if (v && typeof v.id === "string") ids.push(v.id);
+  }
+  return ids;
+}
+
+function isAlbumItem(claims) {
+  return claimIds(claims, "P31").concat(claimIds(claims, "P7937")).some(function (id) { return ALBUM_CLASSES.indexOf(id) !== -1; });
+}
+
+// The English Wikipedia title of the artist's album with this name, through
+// Wikidata, or null.
+async function findAlbumOnWikidata(albumName, artistName) {
+  var keys = albumKeys(albumName);
+  var credits = [artistName];
+  var lead = leadArtist(artistName);
+  if (lead && normName(lead) !== normName(artistName)) credits.push(lead);
+  for (var a = 0; a < credits.length; a++) {
+    var artist = await findArtistItem(credits[a]);
+    if (!artist) continue;
+    var search = await getJson(WIKIDATA_API, {
+      action: "query",
+      list: "search",
+      srsearch: searchText(stripEdition(albumName)) + " haswbstatement:P175=" + artist.qid,
+      srnamespace: 0,
+      srlimit: ALBUM_SEARCH_LIMIT,
+    });
+    var hits = (search && search.query && search.query.search) || [];
+    var ids = hits.map(function (h) { return h.title; }).filter(function (t) { return /^Q\d+$/.test(t); });
+    if (ids.length === 0) return null;
+    var ents = await getJson(WIKIDATA_API, {
+      action: "wbgetentities",
+      ids: ids.join("|"),
+      props: "labels|aliases|sitelinks",
+      sitefilter: "enwiki",
+    });
+    var entities = (ents && ents.entities) || {};
+    // Search order is kept: it ranks the better-known album first.
+    var named = ids.filter(function (id) {
+      var e = entities[id];
+      var link = e && e.sitelinks && e.sitelinks.enwiki;
+      if (!link || !link.title) return false;
+      var names = entityNames(e, "labels").concat(entityNames(e, "aliases"));
+      return names.some(function (n) { return keys.indexOf(normName(n)) !== -1; });
+    });
+    if (named.length === 0) return null;
+    // Songs share their album's name ("Hounds of Love"): only an album counts.
+    var claims = await getJson(WIKIDATA_API, { action: "wbgetentities", ids: named.join("|"), props: "claims" });
+    for (var i = 0; i < named.length; i++) {
+      var c = claims && claims.entities && claims.entities[named[i]] && claims.entities[named[i]].claims;
+      if (isAlbumItem(c)) return entities[named[i]].sitelinks.enwiki.title;
+    }
+    return null;
+  }
+  return null;
+}
+
+// Wikipedia search fallback: an article titled as the album ("X" or
+// "X (Artist album)") whose short description calls it an album by the artist.
+async function findAlbumOnWikipedia(albumName, artistName) {
+  var keys = albumKeys(albumName);
+  var artistKey = normName(leadArtist(artistName) || artistName);
+  if (!artistKey) return null;
+  var data = await getJson(WIKIPEDIA_API, {
+    action: "query",
+    generator: "search",
+    gsrsearch: searchText(stripEdition(albumName)) + " " + searchText(artistName) + " album",
+    gsrnamespace: 0,
+    gsrlimit: 5,
+    prop: "description|pageprops",
+    ppprop: "disambiguation",
+  });
+  var pages = sortedPages(data);
+  for (var i = 0; i < pages.length; i++) {
+    var page = pages[i];
+    if (page.pageprops && page.pageprops.disambiguation !== undefined) continue;
+    if (keys.indexOf(normName(String(page.title || "").replace(/\s*\([^)]*\)\s*$/, ""))) === -1) continue;
+    var desc = page.description || "";
+    if (!ALBUM_DESCRIPTION.test(desc) || normName(desc).indexOf(artistKey) === -1) continue;
+    return page.title;
+  }
+  return null;
+}
+
+// TextExtracts HTML → the few tags a rich_text section shows, no attributes.
+var LEAD_TAGS = "p|b|i|em|strong|br|ul|ol|li";
+function cleanLeadHtml(html) {
+  if (typeof html !== "string") return "";
+  return html
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, "")
+    .replace(/<p class="mw-empty-elt">[\s\S]*?<\/p>/gi, "")
+    .replace(new RegExp("</?(?!(?:" + LEAD_TAGS + ")\\b)[a-z][^>]*>", "gi"), "")
+    .replace(new RegExp("<(" + LEAD_TAGS + ")\\b[^>]*>", "gi"), "<$1>")
+    .replace(/\s+/g, " ")
+    .replace(/\s*(<\/?(?:p|ul|ol|li|br)>)\s*/g, "$1")
+    .replace(/<p><\/p>/g, "")
+    .trim();
+}
+
+function articleUrl(title) {
+  return WIKIPEDIA_PAGE + encodeURIComponent(String(title).replace(/ /g, "_")).replace(/%2F/g, "/").replace(/%3A/g, ":");
+}
+
+// The article's lead section, or null for a missing or disambiguation page.
+async function articleLead(title) {
+  var data = await getJson(WIKIPEDIA_API, {
+    action: "query",
+    prop: "extracts|description|pageprops",
+    exintro: 1,
+    redirects: 1,
+    ppprop: "disambiguation",
+    titles: title,
+  });
+  var page = data && data.query && data.query.pages && data.query.pages[0];
+  if (!page || page.missing || page.invalid) return null;
+  if (page.pageprops && page.pageprops.disambiguation !== undefined) return null;
+  var html = cleanLeadHtml(page.extract);
+  if (!htmlToText(html)) return null;
+  return { title: page.title, description: page.description || null, html: html };
+}
+
+async function fetchAlbumWiki(entity) {
+  if (!entity || entity.kind !== "album" || !entity.name) return { status: "not_found" };
+  var artist = entity.artistName;
+  // A compilation's "Various Artists" names nobody to match on.
+  if (!artist || normName(artist) === "variousartists") return { status: "not_found" };
+  try {
+    var title = await findAlbumOnWikidata(entity.name, artist);
+    if (!title) title = await findAlbumOnWikipedia(entity.name, artist);
+    if (!title) return { status: "not_found" };
+    var lead = await articleLead(title);
+    if (!lead) return { status: "not_found" };
+    return {
+      status: "ok",
+      value: {
+        summary: lead.html + WIKIPEDIA_CREDIT,
+        _meta: { url: articleUrl(lead.title), providerName: "Wikipedia" },
+      },
+    };
+  } catch (e) {
+    api.log("error", "Wikipedia article for " + entity.name + " by " + artist + " failed: " + (e && e.message ? e.message : e));
+    return { status: "error", message: e && e.message ? e.message : String(e) };
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Assistant tool: search_images
 // ---------------------------------------------------------------------------
 function intArg(v, def, min, max) {
@@ -591,6 +823,7 @@ async function searchImages(args) {
 function activate(pluginApi) {
   api = pluginApi;
   api.informationTypes.onFetch("artist_photos", fetchArtistPhotos);
+  api.informationTypes.onFetch("album_wiki", fetchAlbumWiki);
   // Older hosts have no context images; they keep reading the gallery above.
   if (api.contextImages && typeof api.contextImages.onRequest === "function") {
     api.contextImages.onRequest("artist-era", contextImages);
@@ -621,4 +854,9 @@ return {
   _fetchArtistPhotos: fetchArtistPhotos,
   _contextImages: contextImages,
   _eraFit: eraFit,
+  _stripEdition: stripEdition,
+  _leadArtist: leadArtist,
+  _cleanLeadHtml: cleanLeadHtml,
+  _articleUrl: articleUrl,
+  _fetchAlbumWiki: fetchAlbumWiki,
 };

@@ -4,6 +4,7 @@
 // manifest's hosts). Not part of `npm test` — it needs the network.
 //
 //   node scripts/live.cjs gallery "Portishead"
+//   node scripts/live.cjs album "OK Computer" "Radiohead"
 //   node scripts/live.cjs search '{"artist":"Björk","limit":5,"thumbnails":true}'
 const { loadPlugin } = require("../test/harness/sandbox");
 const manifest = require("../manifest.json");
@@ -33,17 +34,19 @@ const api = {
 };
 
 (async () => {
-  const [mode, arg] = process.argv.slice(2);
+  const [mode, arg, arg2] = process.argv.slice(2);
   const plugin = loadPlugin();
   plugin.activate(api);
   const started = Date.now();
   let out;
   if (mode === "gallery") {
     out = await api.informationTypes.handlers.artist_photos({ kind: "artist", name: arg, id: 0 });
+  } else if (mode === "album") {
+    out = await api.informationTypes.handlers.album_wiki({ kind: "album", name: arg, artistName: arg2, id: 0 });
   } else if (mode === "search") {
     out = await api.assistant.tools.search_images(JSON.parse(arg));
   } else {
-    console.error("usage: live.cjs gallery <artist> | search <json args>");
+    console.error("usage: live.cjs gallery <artist> | album <album> <artist> | search <json args>");
     process.exit(2);
   }
   console.log(JSON.stringify(out, null, 2));
